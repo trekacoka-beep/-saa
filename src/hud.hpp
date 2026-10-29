@@ -27,6 +27,7 @@ struct Config {
     int   color      = 0x7CFF9A;   // player 1
     int   color2     = 0xFF63C9;   // player 2
     bool  borderless = false;      // stretch the game window to the monitor
+    bool  hideTaskbar = true;      // hide the Windows taskbar in borderless mode
 };
 
 extern Config config;

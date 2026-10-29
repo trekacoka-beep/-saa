@@ -5,7 +5,7 @@
 	},
 	"id": "gleb.streamhud",
 	"name": "Stream Lane",
-	"version": "3.1.0",
+	"version": "3.4.0",
 	"developer": "gleb",
 	"description": "Stream-proof click lane: reads a GDR2 macro and shows when to click on a ladder that OBS cannot capture.",
 	"settings": {
@@ -66,6 +66,12 @@
 			"name": "Borderless fullscreen",
 			"description": "Stretches the game window to the monitor so the lane stays on top. Turn Fullscreen off in GD settings first",
 			"default": false
+		},
+		"hide-taskbar": {
+			"type": "bool",
+			"name": "Hide taskbar",
+			"description": "Hides the Windows taskbar while a level is running, so borderless fullscreen has no gap",
+			"default": true
 		},
 		"hide-globed": {
 			"type": "bool",

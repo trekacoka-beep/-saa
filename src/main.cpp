@@ -107,6 +107,7 @@ void reloadConfig() {
     cfg.color      = parseColor(Mod::get()->getSettingValue<std::string>("macro-color"));
     cfg.color2     = parseColor(Mod::get()->getSettingValue<std::string>("macro-color2"));
     cfg.borderless = Mod::get()->getSettingValue<bool>("borderless");
+    cfg.hideTaskbar = Mod::get()->getSettingValue<bool>("hide-taskbar");
 
     {
         std::lock_guard<std::mutex> lock(hud::configMutex);

@@ -43,6 +43,8 @@ constexpr int     kLevels = 12;        // brightness steps for notes
 
 HWND  g_window     = nullptr;
 HWND  g_gameWindow = nullptr;
+HWND  g_tray       = nullptr;
+bool  g_trayHidden = false;
 int   g_ticks      = 0;
 
 HDC     g_screenDC = nullptr;
@@ -289,14 +291,73 @@ void paint(HWND game, Config const& cfg, std::string const& name, std::vector<No
     }
 }
 
+// Borderless fullscreen looks wrong with a taskbar on top of it: hide it while
+// a level is running and bring it back when we leave.
+void updateTaskbar(bool hide) {
+    if (!g_tray) {
+        g_tray = FindWindowW(L"Shell_TrayWnd", nullptr);
+    }
+    if (!g_tray) return;
+
+    if (hide && !g_trayHidden) {
+        ShowWindow(g_tray, SW_HIDE);
+        g_trayHidden = true;
+    } else if (!hide && g_trayHidden) {
+        ShowWindow(g_tray, SW_SHOW);
+        g_trayHidden = false;
+    }
+}
+
 void tick() {
     if ((g_ticks++ % 60) == 0) {
         g_gameWindow = findGameWindow();
     }
-
     if (!g_gameWindow || !inLevel.load() || !visible.load()) {
         ShowWindow(g_window, SW_HIDE);
+        updateTaskbar(false);
         return;
+    }
+
+    {
+        static Config lastCfg{};
+        Config current;
+        {
+            std::lock_guard<std::mutex> lock(configMutex);
+            current = config;
+        }
+        updateTaskbar(current.borderless && current.hideTaskbar);
+        (void)lastCfg;
+    }
+
+    {
+        static Config lastCfg{};
+        Config current;
+        {
+            std::lock_guard<std::mutex> lock(configMutex);
+            current = config;
+        }
+        updateTaskbar(current.borderless && current.hideTaskbar);
+        (void)lastCfg;
+    }
+
+    // Fullscreen games can re-activate their own topmost window, pushing the
+    // overlay behind it. Strip that flag from the game and re-assert our own
+    // topmost window once a second: cheap and fixes the fullscreen case.
+    if ((g_ticks % 30) == 0) {
+        LONG ex = GetWindowLongW(g_gameWindow, GWL_EXSTYLE);
+        if (ex & WS_EX_TOPMOST) {
+            SetWindowLongW(g_gameWindow, GWL_EXSTYLE, ex & ~WS_EX_TOPMOST);
+            SetWindowPos(g_gameWindow, HWND_NOTOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+
+            static bool loggedOnce = false;
+            if (!loggedOnce) {
+                loggedOnce = true;
+                geode::log::info("Stream Lane: removed WS_EX_TOPMOST from the game window");
+            }
+        }
+        SetWindowPos(g_window, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     Config cfg;
