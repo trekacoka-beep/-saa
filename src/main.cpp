@@ -105,6 +105,8 @@ void reloadConfig() {
     cfg.showName   = Mod::get()->getSettingValue<bool>("show-name");
     cfg.background = Mod::get()->getSettingValue<bool>("background");
     cfg.color      = parseColor(Mod::get()->getSettingValue<std::string>("macro-color"));
+    cfg.color2     = parseColor(Mod::get()->getSettingValue<std::string>("macro-color2"));
+    cfg.borderless = Mod::get()->getSettingValue<bool>("borderless");
 
     {
         std::lock_guard<std::mutex> lock(hud::configMutex);
@@ -193,6 +195,9 @@ class $modify(StreamLanePlayLayer, PlayLayer) {
 
         macro::clearManual();
         reloadConfig();
+        if (Mod::get()->getSettingValue<bool>("borderless")) {
+            hud::applyBorderless();
+        }
         loadMacro(level);
         hideOverlays(this);
 

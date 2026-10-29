@@ -16,15 +16,17 @@ struct Note {
 
 extern std::atomic<bool>  inLevel;
 extern std::atomic<bool>  visible;    // CTRL+F8
-extern std::atomic<float> levelTime;  // seconds since the attempt started
+extern std::atomic<float> levelTime;  // seconds since the attempt start
 
 struct Config {
-    int   laneSide   = 0;      // 0 = left edge, 1 = right edge
-    int   laneWidth  = 180;    // px at 96 dpi
-    float window     = 2.0f;   // seconds of look-ahead shown on the lane
+    int   laneSide   = 0;       // 0 = left edge, 1 = right edge
+    int   laneWidth  = 150;     // px at 96 dpi
+    float window     = 2.0f;    // seconds of look-ahead shown on the lane
     bool  showName   = true;
     bool  background = true;
-    int   color      = 0x7CFF9A;
+    int   color      = 0x7CFF9A;   // player 1
+    int   color2     = 0xFF63C9;   // player 2
+    bool  borderless = false;      // stretch the game window to the monitor
 };
 
 extern Config config;
@@ -38,5 +40,8 @@ void start();
 
 // Called from the game thread after a macro has been parsed.
 void setMacro(std::string const& name, std::vector<Note> const& list);
+
+// Turns the game window into borderless fullscreen so the overlay stays on top.
+void applyBorderless();
 
 } // namespace hud

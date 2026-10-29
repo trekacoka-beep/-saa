@@ -37,22 +37,30 @@ namespace {
 
 constexpr wchar_t kWindowClass[] = L"GdStreamLaneWindow";
 constexpr DWORD   kWdaExcludeFromCapture = 0x00000011u;
-constexpr int     kPlateAlpha = 70;
+constexpr int     kLaneHeight = 420;   // px at 96 dpi
+constexpr int     kPanelAlpha = 84;
+constexpr int     kLevels = 12;        // brightness steps for notes
 
 HWND  g_window     = nullptr;
 HWND  g_gameWindow = nullptr;
+int   g_ticks      = 0;
 
-HDC       g_screenDC  = nullptr;
-HDC       g_maskDC    = nullptr;
-HDC       g_outDC     = nullptr;
-void*     g_maskBits  = nullptr;
-void*     g_outBits   = nullptr;
-HBITMAP   g_maskBmp   = nullptr;
-HBITMAP   g_outBmp    = nullptr;
-HFONT     g_font      = nullptr;
-HFONT     g_smallFont = nullptr;
-HBRUSH    g_white     = nullptr;
-HBRUSH    g_black     = nullptr;
+HDC     g_screenDC = nullptr;
+HDC     g_maskDC   = nullptr;
+HDC     g_outDC    = nullptr;
+void*   g_maskBits = nullptr;
+void*   g_outBits  = nullptr;
+HBITMAP g_maskBmp  = nullptr;
+HBITMAP g_outBmp   = nullptr;
+HFONT   g_font     = nullptr;
+HFONT   g_smallFont = nullptr;
+
+HBRUSH g_p1[kLevels] = {};
+HBRUSH g_p2[kLevels] = {};
+HBRUSH g_neutral     = nullptr;   // full brightness white
+HBRUSH g_neutralDim  = nullptr;   // border
+HBRUSH g_glow        = nullptr;   // soft glow around the hit line
+HPEN   g_nullPen     = nullptr;
 
 int g_dpi    = 96;
 int g_width  = 0;
@@ -126,44 +134,56 @@ bool ensureBuffers(int width, int height) {
     return true;
 }
 
-// Alpha is rebuilt from the GDI coverage and premultiplied with the tint.
-void compose(bool plate, int tintR, int tintG, int tintB) {
+// R = player 1 coverage, G = player 2 coverage, B = neutral (text / lines).
+void compose(Config const& cfg) {
     uint32_t* src = static_cast<uint32_t*>(g_maskBits);
     uint32_t* dst = static_cast<uint32_t*>(g_outBits);
     if (!src || !dst) return;
 
-    int under = plate ? kPlateAlpha : 0;
+    int p1r = (cfg.color >> 16) & 0xFF, p1g = (cfg.color >> 8) & 0xFF, p1b = cfg.color & 0xFF;
+    int p2r = (cfg.color2 >> 16) & 0xFF, p2g = (cfg.color2 >> 8) & 0xFF, p2b = cfg.color2 & 0xFF;
+    int under = cfg.background ? kPanelAlpha : 0;
 
     for (int y = 0; y < g_height; ++y) {
         for (int x = 0; x < g_width; ++x) {
             int i = y * g_width + x;
-            int cov = (int)((src[i] >> 16) & 0xFF);
+            uint32_t px = src[i];
+            int c1 = (int)((px >> 16) & 0xFF);
+            int c2 = (int)((px >> 8) & 0xFF);
+            int cn = (int)(px & 0xFF);
 
+            int cov = std::max(c1, std::max(c2, cn));
             int alpha = cov + under * (255 - cov) / 255;
             if (alpha <= 0) {
                 dst[i] = 0;
                 continue;
             }
 
-            uint32_t r = (uint32_t)(cov * tintR / 255);
-            uint32_t g = (uint32_t)(cov * tintG / 255);
-            uint32_t b = (uint32_t)(cov * tintB / 255);
+            uint32_t r = (uint32_t)((p1r * c1 + p2r * c2 + 255 * cn) / 255);
+            uint32_t g = (uint32_t)((p1g * c1 + p2g * c2 + 255 * cn) / 255);
+            uint32_t b = (uint32_t)((p1b * c1 + p2b * c2 + 255 * cn) / 255);
+
+            r = std::min<uint32_t>(r, (uint32_t)alpha);
+            g = std::min<uint32_t>(g, (uint32_t)alpha);
+            b = std::min<uint32_t>(b, (uint32_t)alpha);
+
             dst[i] = ((uint32_t)alpha << 24) | (r << 16) | (g << 8) | b;
         }
     }
 }
 
 void paint(HWND game, Config const& cfg, std::string const& name, std::vector<Note> const& list, float now) {
-    int width  = MulDiv(cfg.laneWidth, g_dpi, 96);
     int margin = MulDiv(10, g_dpi, 96);
+    int width  = MulDiv(cfg.laneWidth, g_dpi, 96);
+    int height = MulDiv(kLaneHeight, g_dpi, 96);
 
     RECT client{};
     GetClientRect(game, &client);
     int clientW = client.right - client.left;
     int clientH = client.bottom - client.top;
 
-    width = std::max(MulDiv(60, g_dpi, 96), std::min(width, clientW / 3));
-    int height = clientH;
+    width  = std::max(MulDiv(90, g_dpi, 96), std::min(width, clientW / 3));
+    height = std::max(MulDiv(200, g_dpi, 96), std::min(height, clientH - MulDiv(40, g_dpi, 96)));
 
     if (width <= 0 || height <= 0) {
         ShowWindow(g_window, SW_HIDE);
@@ -174,54 +194,81 @@ void paint(HWND game, Config const& cfg, std::string const& name, std::vector<No
         return;
     }
 
-    int pad    = MulDiv(8, g_dpi, 96);
-    int noteH  = std::max(3, MulDiv(7, g_dpi, 96));
-    int hitY   = height - MulDiv(90, g_dpi, 96);
-    int top    = MulDiv(40, g_dpi, 96);
+    int pad    = MulDiv(10, g_dpi, 96);
+    int hitY   = height - MulDiv(44, g_dpi, 96);
+    int top    = MulDiv(26, g_dpi, 96);
     float span = std::max(0.4f, cfg.window);
     float pxPerSecond = (float)(hitY - top) / span;
 
     RECT full{0, 0, g_width, g_height};
-    FillRect(g_maskDC, &full, g_black);
-    SelectObject(g_maskDC, g_font);
-    SetBkMode(g_maskDC, TRANSPARENT);
-    SetTextColor(g_maskDC, RGB(255, 255, 255));
+    FillRect(g_maskDC, &full, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+
+    // panel border
+    SelectObject(g_maskDC, g_nullPen);
+    FrameRect(g_maskDC, &full, g_neutralDim);
+
+    // soft glow + hit line
+    RECT glow{pad, hitY - MulDiv(4, g_dpi, 96), g_width - pad, hitY + MulDiv(4, g_dpi, 96)};
+    FillRect(g_maskDC, &glow, g_glow);
+
+    // flash when a click is happening right now
+    float flash = 999.f;
+    for (auto const& note : list) {
+        float age = now - note.time;
+        if (age >= 0.f && age < 0.07f) flash = std::min(flash, age);
+    }
 
     RECT line{pad, hitY - 1, g_width - pad, hitY + 2};
-    FillRect(g_maskDC, &line, g_white);
+    FillRect(g_maskDC, &line, g_neutral);
 
+    if (flash < 0.07f) {
+        RECT hot{pad, hitY - 2, g_width - pad, hitY + 3};
+        FillRect(g_maskDC, &hot, g_p1[kLevels - 1]);
+    }
+
+    // macro name
     if (cfg.showName && !name.empty()) {
-        if (g_smallFont) SelectObject(g_maskDC, g_smallFont);
-        RECT box{pad, pad, g_width - pad, pad + MulDiv(24, g_dpi, 96)};
+        SelectObject(g_maskDC, g_smallFont);
+        SetBkMode(g_maskDC, TRANSPARENT);
+        SetTextColor(g_maskDC, RGB(0, 0, 170));
+        RECT box{pad, pad, g_width - pad, pad + MulDiv(20, g_dpi, 96)};
         auto wide = widen(name);
         DrawTextW(g_maskDC, wide.c_str(), (int)wide.size(), &box,
                   DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-        SelectObject(g_maskDC, g_font);
     }
 
+    // notes
+    SelectObject(g_maskDC, g_nullPen);
     int noteW = g_width - pad * 2;
+    int noteH = MulDiv(7, g_dpi, 96);
+
     for (auto const& note : list) {
         float dt = note.time - now;
-        if (dt < -0.05f || dt > span) {
-            continue;
-        }
+        if (dt < -0.06f || dt > span) continue;
+
         int y = hitY - (int)std::lround(dt * pxPerSecond);
-        int half = note.player2 ? noteH / 2 + 1 : noteH;
-        RECT bar{pad, y - half / 2, pad + noteW, y + half / 2};
-        if (bar.top < 0) bar.top = 0;
-        if (bar.bottom > g_height) bar.bottom = g_height;
-        if (bar.bottom <= bar.top) continue;
-        FillRect(g_maskDC, &bar, g_white);
+        if (y < top - noteH || y > g_height) continue;
+
+        float frac = std::min(1.f, std::max(0.f, dt / span));
+        int index = (int)((1.f - frac) * (kLevels - 1));
+        index = std::max(0, std::min(kLevels - 1, index));
+
+        HBRUSH brush = note.player2 ? g_p2[index] : g_p1[index];
+        SelectObject(g_maskDC, brush);
+
+        int half = noteH / 2 + (note.player2 ? 0 : 1);
+        RoundRect(g_maskDC, pad, y - half, pad + noteW, y + half,
+                  MulDiv(8, g_dpi, 96), MulDiv(8, g_dpi, 96));
     }
 
     GdiFlush();
-    compose(cfg.background, (cfg.color >> 16) & 0xFF, (cfg.color >> 8) & 0xFF, cfg.color & 0xFF);
+    compose(cfg);
 
     POINT origin{0, 0};
     ClientToScreen(game, &origin);
 
     int x = origin.x + (cfg.laneSide == 0 ? margin : clientW - g_width - margin);
-    int y = origin.y;
+    int y = origin.y + clientH - g_height - MulDiv(70, g_dpi, 96);
 
     BLENDFUNCTION blend{};
     blend.BlendOp             = AC_SRC_OVER;
@@ -232,30 +279,22 @@ void paint(HWND game, Config const& cfg, std::string const& name, std::vector<No
     SIZE  size{g_width, g_height};
     POINT srcPt{0, 0};
 
-    BOOL ok = UpdateLayeredWindow(g_window, g_screenDC, &dst, &size, g_outDC, &srcPt, 0, &blend, ULW_ALPHA);
+    UpdateLayeredWindow(g_window, g_screenDC, &dst, &size, g_outDC, &srcPt, 0, &blend, ULW_ALPHA);
     ShowWindow(g_window, SW_SHOWNOACTIVATE);
-    SetWindowPos(g_window, HWND_TOPMOST, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
-    static int frames = 0;
-    if (++frames % 30 == 1) {
-        geode::log::info("Stream Lane: paint {}x{} at {},{} ulw={} err={} notes={} now={:.1f}",
-            g_width, g_height, (int)dst.x, (int)dst.y, (int)ok, (int)GetLastError(),
-            (int)list.size(), now);
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        geode::log::info("Stream Lane: first paint {}x{} at {},{} ({} notes)", g_width, g_height, x, y, (int)list.size());
     }
 }
 
 void tick() {
-    g_gameWindow = findGameWindow();
+    if ((g_ticks++ % 60) == 0) {
+        g_gameWindow = findGameWindow();
+    }
 
     if (!g_gameWindow || !inLevel.load() || !visible.load()) {
-        static int lastState = -1;
-        int state = (g_gameWindow ? 1 : 0) | (inLevel.load() ? 2 : 0) | (visible.load() ? 4 : 0);
-        if (state != lastState) {
-            lastState = state;
-            geode::log::info("Stream Lane: hidden (game={} level={} visible={})",
-                g_gameWindow != nullptr, inLevel.load(), visible.load());
-        }
         ShowWindow(g_window, SW_HIDE);
         return;
     }
@@ -275,11 +314,6 @@ void tick() {
     }
 
     if (list.empty()) {
-        static bool warned = false;
-        if (!warned) {
-            warned = true;
-            geode::log::warn("Stream Lane: no notes loaded, lane hidden");
-        }
         ShowWindow(g_window, SW_HIDE);
         return;
     }
@@ -328,18 +362,22 @@ void threadProc() {
         return;
     }
 
-    geode::log::info("Stream Lane: overlay window ready, dpi={}", g_dpi);
-
-    // Invisible to OBS and other capture APIs.
     SetWindowDisplayAffinity(g_window, kWdaExcludeFromCapture);
 
-    g_white = CreateSolidBrush(RGB(255, 255, 255));
-    g_black = CreateSolidBrush(RGB(0, 0, 0));
+    for (int i = 0; i < kLevels; ++i) {
+        int level = 40 + i * 18;
+        g_p1[i] = CreateSolidBrush(RGB(level, 0, 0));
+        g_p2[i] = CreateSolidBrush(RGB(0, level, 0));
+    }
+    g_neutral    = CreateSolidBrush(RGB(0, 0, 255));
+    g_neutralDim = CreateSolidBrush(RGB(0, 0, 70));
+    g_glow       = CreateSolidBrush(RGB(0, 0, 55));
+    g_nullPen    = static_cast<HPEN>(GetStockObject(NULL_PEN));
 
-    g_font = CreateFontW(-MulDiv(22, g_dpi, 96), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+    g_font = CreateFontW(-MulDiv(20, g_dpi, 96), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
         DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    g_smallFont = CreateFontW(-MulDiv(15, g_dpi, 96), 0, 0, 0, FW_DONTCARE, FALSE, FALSE, FALSE,
+    g_smallFont = CreateFontW(-MulDiv(14, g_dpi, 96), 0, 0, 0, FW_DONTCARE, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
         DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
 
@@ -356,7 +394,6 @@ void threadProc() {
 } // namespace
 
 void start() {
-    geode::log::info("Stream Lane: starting overlay thread");
     std::thread(threadProc).detach();
 }
 
@@ -366,10 +403,31 @@ void setMacro(std::string const& name, std::vector<Note> const& list) {
     notes = list;
 }
 
+void applyBorderless() {
+    HWND game = findGameWindow();
+    if (!game) return;
+
+    HMONITOR monitor = MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{};
+    info.cbSize = sizeof(MONITORINFO);
+    if (!GetMonitorInfoW(monitor, &info)) return;
+
+    int width  = info.rcMonitor.right - info.rcMonitor.left;
+    int height = info.rcMonitor.bottom - info.rcMonitor.top;
+
+    SetWindowLongW(game, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    SetWindowPos(game, HWND_TOP, info.rcMonitor.left, info.rcMonitor.top, width, height,
+                 SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+
+    geode::log::info("Stream Lane: borderless window {}x{} at {},{}",
+        width, height, info.rcMonitor.left, info.rcMonitor.top);
+}
+
 #else
 
 void start() {}
 void setMacro(std::string const&, std::vector<Note> const&) {}
+void applyBorderless() {}
 
 #endif
 

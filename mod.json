@@ -5,7 +5,7 @@
 	},
 	"id": "gleb.streamhud",
 	"name": "Stream Lane",
-	"version": "2.3.0",
+	"version": "3.0.0",
 	"developer": "gleb",
 	"description": "Stream-proof click lane: reads a GDR2 macro and shows when to click on a ladder that OBS cannot capture.",
 	"settings": {
@@ -41,9 +41,15 @@
 		},
 		"macro-color": {
 			"type": "string",
-			"name": "Colour",
+			"name": "Colour player 1",
 			"description": "HEX, for example 7CFF9A",
 			"default": "7CFF9A"
+		},
+		"macro-color2": {
+			"type": "string",
+			"name": "Colour player 2",
+			"description": "HEX, for example FF63C9",
+			"default": "FF63C9"
 		},
 		"show-name": {
 			"type": "bool",
@@ -54,6 +60,12 @@
 			"type": "bool",
 			"name": "Background plate",
 			"default": true
+		},
+		"borderless": {
+			"type": "bool",
+			"name": "Borderless fullscreen",
+			"description": "Stretches the game window to the monitor so the lane stays on top. Turn Fullscreen off in GD settings first",
+			"default": false
 		},
 		"hide-globed": {
 			"type": "bool",
