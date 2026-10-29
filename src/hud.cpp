@@ -21,6 +21,7 @@
 namespace hud {
 
 std::atomic<bool>  inLevel{false};
+std::atomic<bool>  paused{false};
 std::atomic<bool>  visible{true};
 std::atomic<float> levelTime{0.f};
 
@@ -312,7 +313,7 @@ void tick() {
     if ((g_ticks++ % 60) == 0) {
         g_gameWindow = findGameWindow();
     }
-    if (!g_gameWindow || !inLevel.load() || !visible.load()) {
+    if (!g_gameWindow || (!inLevel.load() && !paused.load()) || !visible.load()) {
         ShowWindow(g_window, SW_HIDE);
         updateTaskbar(false);
         return;

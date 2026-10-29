@@ -5,7 +5,7 @@
 	},
 	"id": "gleb.streamhud",
 	"name": "Stream Lane",
-	"version": "3.4.0",
+	"version": "3.5.0",
 	"developer": "gleb",
 	"description": "Stream-proof click lane: reads a GDR2 macro and shows when to click on a ladder that OBS cannot capture.",
 	"settings": {

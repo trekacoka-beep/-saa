@@ -15,6 +15,7 @@ struct Note {
 };
 
 extern std::atomic<bool>  inLevel;
+extern std::atomic<bool>  paused;     // pause menu is open
 extern std::atomic<bool>  visible;    // CTRL+F8
 extern std::atomic<float> levelTime;  // seconds since the attempt start
 

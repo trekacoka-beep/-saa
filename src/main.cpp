@@ -207,6 +207,8 @@ class $modify(StreamLanePlayLayer, PlayLayer) {
 
     void startGame() {
         PlayLayer::startGame();
+        hud::inLevel = true;
+        hud::paused = false;
         hud::levelTime = 0.f;
         g_hideTimer = 0.f;
         reloadConfig();
@@ -234,8 +236,25 @@ class $modify(StreamLanePlayLayer, PlayLayer) {
         }
     }
 
+    void pauseGame(bool unfocused) {
+        PlayLayer::pauseGame(unfocused);
+        hud::paused = true;
+    }
+
+    void resume() {
+        PlayLayer::resume();
+        hud::paused = false;
+        hud::inLevel = true;
+    }
+
+    void onEnter() {
+        PlayLayer::onEnter();
+        hud::inLevel = true;
+    }
+
     void onExit() {
         hud::inLevel = false;
+        hud::paused = false;
         PlayLayer::onExit();
     }
 };
