@@ -1,5 +1,7 @@
 #include "hud.hpp"
 
+#include <Geode/loader/Log.hpp>
+
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
 #  define NOMINMAX
@@ -230,14 +232,30 @@ void paint(HWND game, Config const& cfg, std::string const& name, std::vector<No
     SIZE  size{g_width, g_height};
     POINT srcPt{0, 0};
 
-    UpdateLayeredWindow(g_window, g_screenDC, &dst, &size, g_outDC, &srcPt, 0, &blend, ULW_ALPHA);
+    BOOL ok = UpdateLayeredWindow(g_window, g_screenDC, &dst, &size, g_outDC, &srcPt, 0, &blend, ULW_ALPHA);
     ShowWindow(g_window, SW_SHOWNOACTIVATE);
+    SetWindowPos(g_window, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+
+    static int frames = 0;
+    if (++frames % 30 == 1) {
+        geode::log::info("Stream Lane: paint {}x{} at {},{} ulw={} err={} notes={} now={:.1f}",
+            g_width, g_height, (int)dst.x, (int)dst.y, (int)ok, (int)GetLastError(),
+            (int)list.size(), now);
+    }
 }
 
 void tick() {
     g_gameWindow = findGameWindow();
 
     if (!g_gameWindow || !inLevel.load() || !visible.load()) {
+        static int lastState = -1;
+        int state = (g_gameWindow ? 1 : 0) | (inLevel.load() ? 2 : 0) | (visible.load() ? 4 : 0);
+        if (state != lastState) {
+            lastState = state;
+            geode::log::info("Stream Lane: hidden (game={} level={} visible={})",
+                g_gameWindow != nullptr, inLevel.load(), visible.load());
+        }
         ShowWindow(g_window, SW_HIDE);
         return;
     }
@@ -257,6 +275,11 @@ void tick() {
     }
 
     if (list.empty()) {
+        static bool warned = false;
+        if (!warned) {
+            warned = true;
+            geode::log::warn("Stream Lane: no notes loaded, lane hidden");
+        }
         ShowWindow(g_window, SW_HIDE);
         return;
     }
@@ -290,14 +313,22 @@ void threadProc() {
     wc.lpfnWndProc   = wndProc;
     wc.hInstance     = GetModuleHandleW(nullptr);
     wc.lpszClassName = kWindowClass;
-    if (!RegisterClassExW(&wc)) return;
+    if (!RegisterClassExW(&wc)) {
+        geode::log::error("Stream Lane: RegisterClassExW failed ({})", (int)GetLastError());
+        return;
+    }
 
     g_window = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         kWindowClass, L"Stream Lane", WS_POPUP, 0, 0, 1, 1,
         nullptr, nullptr, wc.hInstance, nullptr
     );
-    if (!g_window) return;
+    if (!g_window) {
+        geode::log::error("Stream Lane: CreateWindowExW failed ({})", (int)GetLastError());
+        return;
+    }
+
+    geode::log::info("Stream Lane: overlay window ready, dpi={}", g_dpi);
 
     // Invisible to OBS and other capture APIs.
     SetWindowDisplayAffinity(g_window, kWdaExcludeFromCapture);
@@ -325,6 +356,7 @@ void threadProc() {
 } // namespace
 
 void start() {
+    geode::log::info("Stream Lane: starting overlay thread");
     std::thread(threadProc).detach();
 }
 
