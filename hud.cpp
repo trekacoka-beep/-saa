@@ -300,8 +300,21 @@ void tick() {
     }
 
     // Fullscreen games can re-activate their own topmost window, pushing the
-    // overlay behind it. Re-assert once a second: cheap and fixes that.
+    // overlay behind it. Strip that flag from the game and re-assert our own
+    // topmost window once a second: cheap and fixes the fullscreen case.
     if ((g_ticks % 30) == 0) {
+        LONG ex = GetWindowLongW(g_gameWindow, GWL_EXSTYLE);
+        if (ex & WS_EX_TOPMOST) {
+            SetWindowLongW(g_gameWindow, GWL_EXSTYLE, ex & ~WS_EX_TOPMOST);
+            SetWindowPos(g_gameWindow, HWND_NOTOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+
+            static bool loggedOnce = false;
+            if (!loggedOnce) {
+                loggedOnce = true;
+                geode::log::info("Stream Lane: removed WS_EX_TOPMOST from the game window");
+            }
+        }
         SetWindowPos(g_window, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
