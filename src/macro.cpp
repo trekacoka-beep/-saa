@@ -1,6 +1,10 @@
 #include "macro.hpp"
+#include "hud.hpp"
 
 #include <Geode/loader/Mod.hpp>
+
+#include <asp/fs.hpp>
+#include <asp/fs/std.hpp>   // для toStdPath()
 
 #include <algorithm>
 #include <cctype>
@@ -14,7 +18,7 @@ namespace macro {
 
 namespace {
 
-std::filesystem::path g_manual;
+asp::fs::Path g_manual;
 
 class Reader {
 public:
@@ -105,8 +109,9 @@ private:
     bool m_ok = true;
 };
 
-std::vector<std::uint8_t> readFile(std::filesystem::path const& path) {
-    std::ifstream file(path, std::ios::binary);
+std::vector<std::uint8_t> readFile(asp::fs::Path const& path) {
+    auto stdPath = path.toStdPath();
+    std::ifstream file(stdPath, std::ios::binary);
     if (!file) return {};
     return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 }
@@ -116,20 +121,16 @@ std::string lower(std::string s) {
     return s;
 }
 
-std::filesystem::path macroFolder() {
-    namespace fs = std::filesystem;
-    std::error_code ec;
-
-    fs::path configRoot = geode::Mod::get()->getConfigDir();
-    fs::path folder = configRoot.parent_path() / "bogdoner.click-indicators" / "macros";
-    if (!fs::exists(folder, ec)) {
+asp::fs::Path macroFolder() {
+    auto configRoot = geode::Mod::get()->getConfigDir();
+    auto folder = configRoot.parent_path() / "bogdoner.click-indicators" / "macros";
+    if (!folder.exists()) {
         folder = configRoot / "macros";
     }
     return folder;
 }
 
-// Reads only the header, which is enough to know the level of the macro.
-bool readEntry(std::filesystem::path const& path, Entry& out) {
+bool readEntry(asp::fs::Path const& path, Entry& out) {
     auto raw = readFile(path);
     if (raw.size() < 16) return false;
 
@@ -152,13 +153,13 @@ bool readEntry(std::filesystem::path const& path, Entry& out) {
     out.levelId = (std::uint32_t)levelId;
     out.levelName = levelName;
     std::error_code ec;
-    out.time = std::filesystem::last_write_time(path, ec);
+    out.time = std::filesystem::last_write_time(path.toStdPath(), ec);
     return true;
 }
 
 } // namespace
 
-std::string load(std::filesystem::path const& path, Data& out) {
+std::string load(asp::fs::Path const& path, Data& out) {
     auto raw = readFile(path);
     if (raw.size() < 16) {
         return "file is too small";
@@ -216,7 +217,7 @@ std::string load(std::filesystem::path const& path, Data& out) {
 
     double fps = framerate > 1.0 ? framerate : 240.0;
 
-    out.name = path.stem().string();
+    out.name = path.stem();
     out.framerate = fps;
     out.notes.clear();
     out.notes.reserve((std::size_t)totalInputs / 2 + 8);
@@ -266,66 +267,71 @@ std::string load(std::filesystem::path const& path, Data& out) {
 }
 
 std::vector<Entry> list() {
-    namespace fs = std::filesystem;
-    std::error_code ec;
-
     std::vector<Entry> entries;
-    fs::path folder = macroFolder();
-    if (!fs::exists(folder, ec)) {
+    auto folder = macroFolder();
+    if (!folder.exists()) {
         return entries;
     }
 
-    for (auto const& item : fs::directory_iterator(folder, ec)) {
-        if (!item.is_regular_file(ec)) continue;
-        if (item.path().extension() != ".gdr2") continue;
+    auto iterator = asp::fs::iterDir(folder);
+    if (!iterator) {
+        return entries;
+    }
 
-        Entry entry;
-        if (readEntry(item.path(), entry)) {
-            entries.push_back(std::move(entry));
+    for (auto result : iterator.unwrap()) {
+        if (!result) continue;
+        auto& entry = result.unwrap();
+        if (!entry.isFile()) continue;
+        // extension() в asp::fs возвращается без точки[reference:1]
+        if (entry.path.extension() != "gdr2") continue;
+
+        Entry out;
+        if (readEntry(entry.path, out)) {
+            entries.push_back(std::move(out));
         }
     }
 
     std::sort(entries.begin(), entries.end(), [](Entry const& a, Entry const& b) {
-        return lower(a.path.stem().string()) < lower(b.path.stem().string());
+        return lower(a.path.stem()) < lower(b.path.stem());
     });
     return entries;
 }
 
-std::filesystem::path resolve(std::string const& preferred) {
-    namespace fs = std::filesystem;
-    std::error_code ec;
-
-    fs::path folder = macroFolder();
+asp::fs::Path resolve(std::string const& preferred) {
+    auto folder = macroFolder();
 
     if (!preferred.empty()) {
-        fs::path direct(preferred);
-        if (fs::exists(direct, ec)) return direct;
-        fs::path inside = folder / preferred;
-        if (fs::exists(inside, ec)) return inside;
+        asp::fs::Path direct(preferred);
+        if (direct.exists()) return direct;
+        asp::fs::Path inside = folder / preferred;
+        if (inside.exists()) return inside;
     }
 
-    fs::path newest;
-    fs::file_time_type newestTime{};
-    if (fs::exists(folder, ec)) {
-        for (auto const& entry : fs::directory_iterator(folder, ec)) {
-            if (!entry.is_regular_file(ec)) continue;
-            if (entry.path().extension() != ".gdr2") continue;
-            auto time = entry.last_write_time(ec);
-            if (newest.empty() || time > newestTime) {
-                newest = entry.path();
-                newestTime = time;
+    asp::fs::Path newest;
+    std::filesystem::file_time_type newestTime{};
+    if (folder.exists()) {
+        auto iterator = asp::fs::iterDir(folder);
+        if (iterator) {
+            for (auto result : iterator.unwrap()) {
+                if (!result) continue;
+                auto& entry = result.unwrap();
+                if (!entry.isFile()) continue;
+                if (entry.path.extension() != "gdr2") continue;
+                std::error_code ec;
+                auto time = std::filesystem::last_write_time(entry.path.toStdPath(), ec);
+                if (newest.empty() || time > newestTime) {
+                    newest = entry.path;
+                    newestTime = time;
+                }
             }
         }
     }
     return newest;
 }
 
-std::filesystem::path pickForLevel(int levelId, std::string const& levelName) {
-    namespace fs = std::filesystem;
-    std::error_code ec;
-
+asp::fs::Path pickForLevel(int levelId, std::string const& levelName) {
     if (!g_manual.empty()) {
-        if (fs::exists(g_manual, ec)) return g_manual;
+        if (g_manual.exists()) return g_manual;
         g_manual.clear();
     }
 
@@ -350,10 +356,10 @@ std::filesystem::path pickForLevel(int levelId, std::string const& levelName) {
     auto best = std::max_element(entries.begin(), entries.end(), [](Entry const& a, Entry const& b) {
         return a.time < b.time;
     });
-    return best != entries.end() ? best->path : std::filesystem::path{};
+    return best != entries.end() ? best->path : asp::fs::Path{};
 }
 
-void setManual(std::filesystem::path const& path) {
+void setManual(asp::fs::Path const& path) {
     g_manual = path;
 }
 
