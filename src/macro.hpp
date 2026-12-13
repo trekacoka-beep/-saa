@@ -1,44 +1,47 @@
 #pragma once
 
+#include <asp/fs.hpp>
+#include <filesystem> // только для file_time_type
 #include <cstdint>
-#include <filesystem>
 #include <string>
 #include <vector>
 
-#include "hud.hpp"
+namespace hud {
+    struct Note {
+        float time = 0.f;   // seconds from the attempt start
+        bool player2 = false;
+        bool down = true;
+    };
+}
 
 namespace macro {
 
-// Parsed GDR2 macro: hit times in seconds plus the framerate it was recorded at.
-struct Data {
-    std::string name;
-    double framerate = 240.0;
-    std::vector<hud::Note> notes;   // only "down" events, sorted by time
-};
-
-// Header of a macro file: enough to know which level it belongs to.
 struct Entry {
-    std::filesystem::path path;
+    asp::fs::Path path;
     std::uint32_t levelId = 0;
     std::string levelName;
     std::filesystem::file_time_type time{};
 };
 
-// Returns an empty string on success, otherwise a human readable error.
-std::string load(std::filesystem::path const& path, Data& out);
+struct Data {
+    std::string name;
+    double framerate = 240.0;
+    std::vector<hud::Note> notes;
+};
 
-// All .gdr2 files in the Click Indicators macro folder, sorted by name.
+// Загружает макрос и возвращает текст ошибки (пустая строка — успех).
+std::string load(asp::fs::Path const& path, Data& out);
+
+// Возвращает список всех .gdr2 макросов в папке мода.
 std::vector<Entry> list();
 
-// Resolves an explicit file name (settings) or the newest .gdr2 in the folder.
-std::filesystem::path resolve(std::string const& preferred);
+// Разрешает имя файла (или путь) в полный путь.
+asp::fs::Path resolve(std::string const& preferred);
 
-// Picks the macro whose level id (or name) matches the current level.
-// Falls back to the newest .gdr2 when nothing matches.
-std::filesystem::path pickForLevel(int levelId, std::string const& levelName);
+// Выбирает макрос для уровня (по levelId, затем по имени, иначе самый свежий).
+asp::fs::Path pickForLevel(int levelId, std::string const& levelName);
 
-// Macro chosen from the pause menu; overrides auto-pick until the next level.
-void setManual(std::filesystem::path const& path);
+void setManual(asp::fs::Path const& path);
 void clearManual();
 
 } // namespace macro
