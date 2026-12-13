@@ -153,7 +153,7 @@ bool readEntry(asp::fs::Path const& path, Entry& out) {
     out.levelId = (std::uint32_t)levelId;
     out.levelName = levelName;
     std::error_code ec;
-    out.time = std::filesystem::last_write_time(path.toStdPath(), ec);
+    out.time = std::filesystem::last_write_time(path.string(), ec);
     return true;
 }
 
