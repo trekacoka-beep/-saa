@@ -2,6 +2,9 @@
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 
+#include <asp/fs.hpp>
+#include <asp/fs/std.hpp> // Добавлено для совместимости с Geode v6
+
 #include "hud.hpp"
 #include "macro.hpp"
 #include "menu.hpp"
@@ -35,7 +38,7 @@ std::vector<std::string> g_patterns;
 float g_hideTimer = 0.f;
 GJGameLevel* g_level = nullptr;
 
-std::filesystem::path g_loadedPath;
+asp::fs::Path g_loadedPath; // Изменено на asp::fs::Path
 std::filesystem::file_time_type g_loadedTime{};
 
 std::string trim(std::string s) {
@@ -141,7 +144,7 @@ void hideOverlays(PlayLayer* layer) {
 
 void loadMacro(GJGameLevel* level) {
     std::string preferred = Mod::get()->getSettingValue<std::string>("macro-file");
-    std::filesystem::path path;
+    asp::fs::Path path;
     if (!preferred.empty()) {
         path = macro::resolve(preferred);
     } else {
@@ -158,7 +161,7 @@ void loadMacro(GJGameLevel* level) {
     }
 
     std::error_code ec;
-    auto stamp = std::filesystem::last_write_time(path, ec);
+    auto stamp = std::filesystem::last_write_time(path.toStdPath(), ec);
     if (!g_loadedPath.empty() && path == g_loadedPath && !ec && stamp == g_loadedTime) {
         return;   // already loaded and unchanged
     }
@@ -278,4 +281,3 @@ class $modify(StreamLanePauseLayer, PauseLayer) {
         gui::openMacroMenu();
     }
 };
-
