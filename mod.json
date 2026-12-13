@@ -1,11 +1,11 @@
 {
-	"geode": "6.1.0",
+	"geode": "6.0.0",
 	"gd": {
 		"win": "2.2091"
 	},
 	"id": "gleb.streamhud",
 	"name": "Stream Lane",
-	"version": "3.5.1",
+	"version": "3.6.0",
 	"developer": "gleb",
 	"description": "Stream-proof click lane: reads a GDR2 macro and shows when to click on a ladder that OBS cannot capture.",
 	"settings": {

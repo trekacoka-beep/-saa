@@ -313,33 +313,20 @@ void tick() {
     if ((g_ticks++ % 60) == 0) {
         g_gameWindow = findGameWindow();
     }
+
+    Config cfg;
+    {
+        std::lock_guard<std::mutex> lock(configMutex);
+        cfg = config;
+    }
+
     if (!g_gameWindow || (!inLevel.load() && !paused.load()) || !visible.load()) {
         ShowWindow(g_window, SW_HIDE);
         updateTaskbar(false);
         return;
     }
 
-    {
-        static Config lastCfg{};
-        Config current;
-        {
-            std::lock_guard<std::mutex> lock(configMutex);
-            current = config;
-        }
-        updateTaskbar(current.borderless && current.hideTaskbar);
-        (void)lastCfg;
-    }
-
-    {
-        static Config lastCfg{};
-        Config current;
-        {
-            std::lock_guard<std::mutex> lock(configMutex);
-            current = config;
-        }
-        updateTaskbar(current.borderless && current.hideTaskbar);
-        (void)lastCfg;
-    }
+    updateTaskbar(cfg.borderless && cfg.hideTaskbar);
 
     // Fullscreen games can re-activate their own topmost window, pushing the
     // overlay behind it. Strip that flag from the game and re-assert our own
@@ -359,12 +346,6 @@ void tick() {
         }
         SetWindowPos(g_window, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    }
-
-    Config cfg;
-    {
-        std::lock_guard<std::mutex> lock(configMutex);
-        cfg = config;
     }
 
     std::string name;

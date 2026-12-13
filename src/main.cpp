@@ -3,7 +3,6 @@
 #include <Geode/modify/PauseLayer.hpp>
 
 #include <asp/fs.hpp>
-#include <asp/fs/std.hpp> // Добавлено для совместимости с Geode v6
 
 #include "hud.hpp"
 #include "macro.hpp"
@@ -11,8 +10,8 @@
 
 #include <algorithm>
 #include <cctype>
-#include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,8 +37,8 @@ std::vector<std::string> g_patterns;
 float g_hideTimer = 0.f;
 GJGameLevel* g_level = nullptr;
 
-asp::fs::Path g_loadedPath; // Изменено на asp::fs::Path
-std::filesystem::file_time_type g_loadedTime{};
+asp::fs::Path g_loadedPath;
+std::optional<asp::SystemTime> g_loadedTime;
 
 std::string trim(std::string s) {
     auto notSpace = [](unsigned char c) { return std::isspace(c) == 0; };
@@ -77,11 +76,6 @@ int parseColor(std::string value) {
         result = result * 16 + digit;
     }
     return result;
-}
-
-std::string nodeId(CCNode* node) {
-    auto const& raw = node->getID();
-    return std::string(raw.begin(), raw.end());
 }
 
 bool matches(std::string const& id, std::string const& pattern) {
@@ -131,7 +125,7 @@ void hideOverlays(PlayLayer* layer) {
     if (!layer || g_patterns.empty()) return;
 
     walk(layer, [](CCNode* node) {
-        std::string id = nodeId(node);
+        std::string id = node->getID();
         if (id.empty()) return;
         for (auto const& pattern : g_patterns) {
             if (matches(id, pattern)) {
@@ -150,19 +144,19 @@ void loadMacro(GJGameLevel* level) {
     } else {
         path = macro::pickForLevel(
             level ? (int)level->m_levelID : 0,
-            level ? std::string(level->m_levelName) : std::string{}
+            level ? level->m_levelName : std::string{}
         );
     }
     if (path.empty()) {
         log::warn("Stream Lane: no .gdr2 macro found");
         hud::setMacro("", {});
         g_loadedPath.clear();
+        g_loadedTime.reset();
         return;
     }
 
-    std::error_code ec;
-    auto stamp = std::filesystem::last_write_time(path.string(), ec);;
-    if (!g_loadedPath.empty() && path == g_loadedPath && !ec && stamp == g_loadedTime) {
+    auto stamp = macro::modified(path);
+    if (!g_loadedPath.empty() && path == g_loadedPath && stamp == g_loadedTime) {
         return;   // already loaded and unchanged
     }
 
@@ -189,8 +183,9 @@ $on_mod(Loaded) {
 }
 
 class $modify(StreamLanePlayLayer, PlayLayer) {
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
+    // 2.2091 dropped the "useReplay" argument from PlayLayer::init.
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, dontCreateObjects)) return false;
 
         hud::inLevel = true;
         hud::levelTime = 0.f;

@@ -1,6 +1,6 @@
 # Stream Lane
 
-Мод для Geometry Dash 2.2 (2.2091, Geode 6.00). Читает макрос `.gdr2` и показывает **полосу с кликами** — когда нажимать — в отдельном окне поверх игры, которое OBS и виртуальная камера не захватывают.
+Мод для Geometry Dash **2.2091** (Geode **6.0+**). Читает макрос `.gdr2` и показывает **полосу с кликами** — когда нажимать — в отдельном окне поверх игры, которое OBS и виртуальная камера не захватывают.
 
 Ты видишь полосу, зритель — чистый геймплей. Это работает потому, что полоса рисуется не в кадре игры, а в своём окне с `WDA_EXCLUDEFROMCAPTURE`.
 
@@ -22,11 +22,10 @@
 C:\Program Files (x86)\Steam\steamapps\common\Geometry Dash\geode\config\bogdoner.click-indicators\macros
 ```
 
-
 ## Настройки
 
 | Настройка | Что делает |
-|---|---|
+| --- | --- |
 | Макрос | имя файла `.gdr2`; пусто — самый свежий |
 | Сторона | 0 слева, 1 справа |
 | Ширина полосы | 60–400 px |
@@ -40,11 +39,19 @@ C:\Program Files (x86)\Steam\steamapps\common\Geometry Dash\geode\config\bogdone
 
 ## Формат
 
-Парсер `.gdr2` (GDR2) написан по спецификации GDReplayFormat: строки с префиксом длины, varint-числа, big-endian float/double, входы упакованы как `(delta << 1) | down` (или `(delta << 3) | (button << 1) | down` для платформера).
+Парсер `.gdr2` (GDR2) написан по спецификации GDReplayFormat: строки с префиксом длины, varint-числа, big-endian float/double, входы упакованы как `(delta << 1) | down` (или `(delta << 3) | (button << 1) | down` для платформера). Если в макросе есть input-extension (непустой input tag), его блок пропускается для каждого входа, чтобы не сбить поток.
+
+## Что изменилось в 3.6.0 (GD 2.2091)
+
+- Хук `PlayLayer::init` переведён на новую сигнатуру 2.2091: `init(GJGameLevel*, bool dontCreateObjects)` (в 2.2081 было три аргумента).
+- Работа с файлами переведена на `asp::fs` из Geode 6: `iterDir`, `read`, `metadata`; `std::filesystem` больше не используется.
+- Исправлены `extension()`/`stem()`/`parent()` под новый API (`extension` без точки, `stem`/`extension` возвращают `optional`).
+- Убрано повторное определение `hud::Note` (ломало сборку).
+- Убран устаревший дубль `hud.cpp` из корня репозитория.
 
 ## Сборка
 
-Локально: VS 2022 + CMake + `GEODE_SDK`. Или через GitHub Actions (`.github/workflows/build.yml`) → артефакт `streamhud` → внутри `.geode`.
+Локально: Visual Studio 2022 (MSVC 19.44+) или новее + CMake + `GEODE_SDK`. Или через GitHub Actions (`.github/workflows/build.yml`) → артефакт `streamhud` → внутри `.geode`.
 
 ## Ограничения
 

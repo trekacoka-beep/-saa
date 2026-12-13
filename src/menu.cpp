@@ -36,6 +36,8 @@ public:
         m_page = 0;
 
         auto win = cocos2d::CCDirector::sharedDirector()->getWinSize();
+        this->setKeypadEnabled(true);
+        this->setTouchEnabled(true);
 
         auto title = cocos2d::CCLabelBMFont::create("SELECT MACRO", "bigFont.fnt");
         title->setScale(0.8f);
@@ -79,7 +81,7 @@ public:
 
         float y = win.height - 95;
         for (int i = start; i < end; ++i) {
-            std::string name = m_entries[i].path.stem().string();
+            std::string name = macro::displayName(m_entries[i].path);
             auto label = cocos2d::CCLabelBMFont::create(name.c_str(), "bigFont.fnt");
             label->setScale(0.45f);
             auto item = cocos2d::CCMenuItemLabel::create(label, this, menu_selector(MacroLayer::onPick));

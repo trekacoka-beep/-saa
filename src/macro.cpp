@@ -1,17 +1,13 @@
 #include "macro.hpp"
-#include "hud.hpp"
 
 #include <Geode/loader/Mod.hpp>
-
-#include <asp/fs.hpp>
-#include <asp/fs/std.hpp>   // для toStdPath()
 
 #include <algorithm>
 #include <cctype>
 #include <cstring>
-#include <fstream>
-#include <iterator>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace macro {
@@ -20,6 +16,8 @@ namespace {
 
 asp::fs::Path g_manual;
 
+// Little helper over the GDR2 byte stream: varints, length-prefixed strings,
+// big-endian floats and plain bytes.
 class Reader {
 public:
     Reader(std::uint8_t const* data, std::size_t size) : m_data(data), m_size(size) {}
@@ -29,7 +27,7 @@ public:
     std::size_t size() const { return m_size; }
 
     bool bytes(void* out, std::size_t count) {
-        if (!m_ok || m_pos + count > m_size) {
+        if (!m_ok || count > m_size - m_pos) {
             m_ok = false;
             return false;
         }
@@ -39,7 +37,7 @@ public:
     }
 
     bool skip(std::size_t count) {
-        if (!m_ok || m_pos + count > m_size) {
+        if (!m_ok || count > m_size - m_pos) {
             m_ok = false;
             return false;
         }
@@ -68,7 +66,7 @@ public:
     bool str(std::string& out) {
         std::uint64_t length = 0;
         if (!u64(length)) return false;
-        if (length > 0xFFFF || m_pos + length > m_size) {
+        if (length > 0xFFFF || length > m_size - m_pos) {
             m_ok = false;
             return false;
         }
@@ -110,31 +108,39 @@ private:
 };
 
 std::vector<std::uint8_t> readFile(asp::fs::Path const& path) {
-    auto stdPath = path.toStdPath();
-    std::ifstream file(stdPath, std::ios::binary);
-    if (!file) return {};
-    return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    auto result = asp::fs::read(path);
+    if (!result) return {};
+    return std::move(result).unwrap();
 }
 
-std::string lower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
+std::string lower(std::string_view text) {
+    std::string out(text);
+    for (char& c : out) c = (char)std::tolower((unsigned char)c);
+    return out;
+}
+
+// asp::fs returns the extension without the dot.
+bool isMacroFile(asp::fs::Path const& path) {
+    auto extension = path.extension();
+    return extension && lower(*extension) == "gdr2";
+}
+
+std::string stemOf(asp::fs::Path const& path) {
+    auto stem = path.stem();
+    return stem ? std::string(*stem) : std::string{};
 }
 
 asp::fs::Path macroFolder() {
     auto configRoot = geode::Mod::get()->getConfigDir();
-    auto folder = configRoot.parent_path() / "bogdoner.click-indicators" / "macros";
-    if (!folder.exists()) {
-        folder = configRoot / "macros";
+    asp::fs::Path folder = configRoot / "macros";
+    if (auto parent = configRoot.parent()) {
+        auto clickIndicators = asp::fs::Path(*parent) / "bogdoner.click-indicators" / "macros";
+        if (clickIndicators.exists()) folder = clickIndicators;
     }
     return folder;
 }
 
-bool readEntry(asp::fs::Path const& path, Entry& out) {
-    auto raw = readFile(path);
-    if (raw.size() < 16) return false;
-
-    Reader reader(raw.data(), raw.size());
+bool readHeader(Reader& reader, Entry& out) {
     char magic[3] = {};
     std::uint64_t version = 0, gameVersion = 0, seed = 0, coins = 0, botVersion = 0, levelId = 0;
     std::string inputTag, author, description, botName, levelName;
@@ -149,11 +155,8 @@ bool readEntry(asp::fs::Path const& path, Entry& out) {
                 reader.str(botName) && reader.u64(botVersion) && reader.u64(levelId) && reader.str(levelName);
     if (!good) return false;
 
-    out.path = path;
     out.levelId = (std::uint32_t)levelId;
     out.levelName = levelName;
-    std::error_code ec;
-    out.time = std::filesystem::last_write_time(path.string(), ec);
     return true;
 }
 
@@ -191,10 +194,11 @@ std::string load(asp::fs::Path const& path, Data& out) {
         return "broken header";
     }
 
-    (void)version; (void)inputTag; (void)author; (void)description; (void)duration;
+    (void)version; (void)author; (void)description; (void)duration;
     (void)gameVersion; (void)seed; (void)coins; (void)ldm;
     (void)botName; (void)botVersion; (void)levelId; (void)levelName;
 
+    // Level-wide extension block.
     std::uint64_t extensionSize = 0;
     if (!reader.u64(extensionSize) || !reader.skip((std::size_t)extensionSize)) {
         return "broken extension block";
@@ -215,9 +219,13 @@ std::string load(asp::fs::Path const& path, Data& out) {
         return "broken input block";
     }
 
+    // A non-empty input tag means every input carries its own extension blob,
+    // which has to be skipped to stay in sync with the stream.
+    bool hasInputExtension = !inputTag.empty();
+
     double fps = framerate > 1.0 ? framerate : 240.0;
 
-    out.name = path.stem();
+    out.name = stemOf(path);
     out.framerate = fps;
     out.notes.clear();
     out.notes.reserve((std::size_t)totalInputs / 2 + 8);
@@ -239,6 +247,11 @@ std::string load(asp::fs::Path const& path, Data& out) {
         } else {
             delta = packed >> 1;
             down = (packed & 1) != 0;
+        }
+
+        if (hasInputExtension) {
+            std::uint64_t inputExtensionSize = 0;
+            if (!reader.u64(inputExtensionSize) || !reader.skip((std::size_t)inputExtensionSize)) break;
         }
 
         frame += delta;
@@ -281,20 +294,34 @@ std::vector<Entry> list() {
     for (auto result : iterator.unwrap()) {
         if (!result) continue;
         auto& entry = result.unwrap();
-        if (!entry.isFile()) continue;
-        // extension() в asp::fs возвращается без точки[reference:1]
-        if (entry.path.extension() != "gdr2") continue;
+        if (!entry.isFile() || !isMacroFile(entry.path)) continue;
 
         Entry out;
-        if (readEntry(entry.path, out)) {
-            entries.push_back(std::move(out));
-        }
+        auto raw = readFile(entry.path);
+        if (raw.size() < 16) continue;
+
+        Reader reader(raw.data(), raw.size());
+        if (!readHeader(reader, out)) continue;
+
+        out.path = entry.path;
+        out.time = modified(entry.path);
+        entries.push_back(std::move(out));
     }
 
     std::sort(entries.begin(), entries.end(), [](Entry const& a, Entry const& b) {
-        return lower(a.path.stem()) < lower(b.path.stem());
+        return lower(stemOf(a.path)) < lower(stemOf(b.path));
     });
     return entries;
+}
+
+std::optional<asp::SystemTime> modified(asp::fs::Path const& path) {
+    auto meta = asp::fs::metadata(path);
+    if (!meta) return std::nullopt;
+    return meta.unwrap().modifiedAt;
+}
+
+std::string displayName(asp::fs::Path const& path) {
+    return stemOf(path);
 }
 
 asp::fs::Path resolve(std::string const& preferred) {
@@ -308,18 +335,17 @@ asp::fs::Path resolve(std::string const& preferred) {
     }
 
     asp::fs::Path newest;
-    std::filesystem::file_time_type newestTime{};
+    std::optional<asp::SystemTime> newestTime;
     if (folder.exists()) {
         auto iterator = asp::fs::iterDir(folder);
         if (iterator) {
             for (auto result : iterator.unwrap()) {
                 if (!result) continue;
                 auto& entry = result.unwrap();
-                if (!entry.isFile()) continue;
-                if (entry.path.extension() != "gdr2") continue;
-                std::error_code ec;
-                auto time = std::filesystem::last_write_time(entry.path.toStdPath(), ec);
-                if (newest.empty() || time > newestTime) {
+                if (!entry.isFile() || !isMacroFile(entry.path)) continue;
+
+                auto time = modified(entry.path);
+                if (newest.empty() || (time && (!newestTime || *time > *newestTime))) {
                     newest = entry.path;
                     newestTime = time;
                 }
