@@ -161,7 +161,7 @@ void loadMacro(GJGameLevel* level) {
     }
 
     std::error_code ec;
-    auto stamp = std::filesystem::last_write_time(path.toStdPath(), ec);
+    auto stamp = std::filesystem::last_write_time(path.string(), ec);;
     if (!g_loadedPath.empty() && path == g_loadedPath && !ec && stamp == g_loadedTime) {
         return;   // already loaded and unchanged
     }
